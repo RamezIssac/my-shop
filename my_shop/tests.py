@@ -286,13 +286,14 @@ class SeedDataTests(TestCase):
                 self.assertTrue(listed * low - 0.01 <= float(doc.price) <= listed * high + 0.01, doc.number)
 
     def test_fixed_costs_on_the_first_and_parcels_on_shipping(self):
-        """Rent is paid on each 1st near its amount; other days only pay shipping parcels."""
+        """Every expense is paid on each 1st, other days only pay shipping parcels; each payment is within 10% of its amount."""
         rent = ExpenseTransaction.objects.filter(expense__name="Rent")
         window = [self.TODAY - datetime.timedelta(days=offset) for offset in range(seed.DAYS + 1)]
         firsts = {day for day in window if day.day == 1}
         self.assertEqual({payment.date.date() for payment in rent}, firsts)
-        for payment in rent:
-            self.assertTrue(1800 * 0.9 - 0.01 <= float(payment.value) <= 1800 * 1.1 + 0.01)
+        for payment in ExpenseTransaction.objects.select_related("expense"):
+            amount = seed.EXPENSES[payment.expense.name] if payment.date.day == 1 else seed.PARCEL_COST
+            self.assertTrue(amount * 0.9 - 0.01 <= float(payment.value) <= amount * 1.1 + 0.01, payment.number)
         others = ExpenseTransaction.objects.exclude(date__day=1)
         self.assertTrue(others.exists())
         self.assertEqual(set(others.values_list("expense__name", flat=True)), {"Shipping"})
