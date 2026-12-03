@@ -297,6 +297,17 @@ class SeedDataTests(TestCase):
         self.assertTrue(others.exists())
         self.assertEqual(set(others.values_list("expense__name", flat=True)), {"Shipping"})
 
+    def test_stock_never_drops_below_zero(self):
+        """The first day buys OPENING_STOCK of every product; after each day every product is still in stock."""
+        first = Purchase.objects.filter(date__date=self.TODAY - datetime.timedelta(days=seed.DAYS))
+        self.assertEqual(sorted(first.values_list("quantity", flat=True)), [seed.OPENING_STOCK] * 9)
+        moves = [(doc.date, doc.product_id, doc.quantity) for doc in Purchase.objects.all()]
+        moves += [(doc.date, doc.product_id, -doc.quantity) for doc in Sale.objects.all()]
+        stock = {}
+        for day, product, quantity in sorted(moves, key=lambda move: (move[0], -move[2])):
+            stock[product] = stock.get(product, 0) + quantity
+            self.assertGreaterEqual(stock[product], 0, (day, product))
+
     def test_document_numbers_count_up_per_day(self):
         """Sale and purchase numbers run 1..n per day; payment numbers carry the expense's first 3 letters."""
         for model, prefix in ((Sale, "S"), (Purchase, "P")):

@@ -1,7 +1,7 @@
 {% extends "admin/login.html" %}
 {% block content %}
     {{ block.super }}
-    <div class="alert alert-info mt-3 mb-0" role="note" id="demo-credentials">
+    <div class="alert alert-info mt-3 mb-0" role="note" id="demo-credentials"><div>
         <div class="fw-bold mb-1">Read-only demo</div>
         <div>Username <code>{{ demo_username }}</code>, password <code>{{ demo_password }}</code>. Both are filled in for you.</div>
         <div class="small mt-2">
@@ -11,7 +11,7 @@
         <div class="small mt-2">
             The data resets every {{ demo_reset_hours }} hours{% with last=demo_last_reset %}{% if last %}; last reset {{ last|date:"Y-m-d H:i" }} UTC{% endif %}{% endwith %}.
         </div>
-    </div>
+    </div></div>
     {% if turnstile_site_key %}
         <div class="cf-turnstile mb-3" id="demo-turnstile" data-sitekey="{{ turnstile_site_key }}" data-theme="auto"></div>
         <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>

@@ -27,6 +27,7 @@ PRODUCTS = {
 # Monthly amounts, paid on the 1st; shipping is also paid per parcel on about a third of the days.
 EXPENSES = {"Rent": 1800, "Salaries": 2600, "Electricity": 240, "Internet": 60, "Marketing": 300, "Shipping": 120}  # pragma: no mutate
 PARCEL_COST = 30  # pragma: no mutate
+OPENING_STOCK = 120  # pragma: no mutate
 
 
 def _money(value) -> Decimal:
@@ -62,9 +63,10 @@ def seed_data(owner, today=None) -> dict:
             price = _money(PRODUCTS[product.name] * rng.uniform(0.95, 1.1))
             sales.append(Sale(number=f"S-{stamp}-{i + 1}", date=moment, client=rng.choice(clients),
                               product=product, quantity=quantity, price=price, value=quantity * price))
-        for i in range(rng.randint(1, 3)):  # pragma: no mutate
+        opening = offset == DAYS  # the first day buys OPENING_STOCK of every product
+        for i in range(len(products) if opening else rng.randint(1, 3)):  # pragma: no mutate
             product = products[len(purchases) % len(products)]  # round robin keeps every product in stock
-            quantity = rng.randint(5, 15)  # pragma: no mutate
+            quantity = OPENING_STOCK if opening else rng.randint(5, 15)  # pragma: no mutate
             price = _money(PRODUCTS[product.name] * rng.uniform(0.55, 0.75))
             purchases.append(Purchase(number=f"P-{stamp}-{i + 1}", date=moment, product=product,
                                       quantity=quantity, price=price, value=quantity * price))
