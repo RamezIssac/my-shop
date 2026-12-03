@@ -1,4 +1,4 @@
-from django.db.models import Sum, Q
+from django.db.models import Sum
 from django.utils.translation import gettext_lazy as _
 
 from erp_framework.reporting.registry import register_report_view

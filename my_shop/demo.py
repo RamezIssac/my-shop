@@ -55,10 +55,7 @@ def ensure_demo_token(user) -> ApiToken:
 def reset_demo() -> dict:
     """Restore the demo account, its group and token, then reseed the shop data."""
     with transaction.atomic():
-        user, _ = get_user_model().objects.get_or_create(
-            username=settings.DEMO_USERNAME, defaults={"date_joined": NEVER_RESET}
-        )
-        user = get_user_model().objects.select_for_update().get(pk=user.pk)
+        user, _ = get_user_model().objects.select_for_update().get_or_create(username=settings.DEMO_USERNAME)
         user.is_staff, user.is_superuser, user.is_active = True, False, True
         user.set_password(settings.DEMO_PASSWORD)
         user.date_joined = timezone.now()

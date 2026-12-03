@@ -1,4 +1,4 @@
-"""The public read-only MCP server: the shop models, search and the report tools, in English."""
+"""The public read-only MCP server: the shop models, search and the report tools."""
 
 from erp_framework.api import ERPMcpSite, erp_api_site
 
@@ -21,10 +21,6 @@ class ShopMcpSite(ERPMcpSite):
     def is_report_exposed(self, report_class) -> bool:
         """Every report on a shop model, including the profitability and stock views without an admin."""
         return report_class.get_report_model()._meta.app_label in SHOP_APPS
-
-    def get_language(self, request) -> str:
-        """English; MCP clients send no Accept-Language."""
-        return "en"
 
 
 shop_mcp_site = ShopMcpSite(erp_api_site, name="shop_mcp", server_name="my-shop", read_only=True)
