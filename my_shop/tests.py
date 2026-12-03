@@ -1,6 +1,7 @@
 """Smoke tests for the deployment contract, the public demo and its MCP server."""
 
 import datetime
+import io
 import json
 import os
 import subprocess
@@ -9,14 +10,17 @@ from unittest import mock
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core.management import call_command
 from django.db.models import Sum
-from django.test import TestCase, override_settings
+from django.test import RequestFactory, SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
 
 from erp_framework.reporting.registry import report_registry
 from erp_framework.sites import erp_admin_site
 from expense.models import ExpenseTransaction
 from my_shop import demo
+from my_shop.client_ip import client_ip
+from my_shop.turnstile import verify_token
 from sales.models import Sale
 from sales.reports import SaleListReportView
 
@@ -109,6 +113,18 @@ class ReadOnlyDemoTests(DemoTestCase):
         response = self.client.get("/requests-dashboard/reports/request/requestlog/")
         self.assertEqual(response.status_code, 403)
 
+    def test_unknown_path_write_is_refused(self):
+        """A POST to a path no URL matches is refused before it reaches a view."""
+        self.assertEqual(self.client.post("/no-such-page/").status_code, 403)
+
+    def test_seed_demo_command_resets_by_hand(self):
+        """seed_demo restores deleted data and prints the login."""
+        Sale.objects.all().delete()
+        out = io.StringIO()
+        call_command("seed_demo", stdout=out)
+        self.assertTrue(Sale.objects.exists())
+        self.assertIn(settings.DEMO_PASSWORD, out.getvalue())
+
     def test_logout_is_allowed(self):
         """Logging out is the one write the demo account may make."""
         response = self.client.post("/logout/")
@@ -146,6 +162,29 @@ class DemoResetTests(DemoTestCase):
         self.assertFalse(demo.is_due())
 
 
+class ClientIpTests(SimpleTestCase):
+    """Forwarded headers count only when a trusted proxy sent them."""
+
+    def ip(self, remote, forwarded="", cf=""):
+        """The client IP of a request from ``remote`` with the given headers."""
+        meta = {"REMOTE_ADDR": remote, "HTTP_X_FORWARDED_FOR": forwarded, "HTTP_CF_CONNECTING_IP": cf}
+        return client_ip(RequestFactory().get("/", **meta))
+
+    def test_untrusted_peer_cannot_spoof(self):
+        """A direct client's own X-Forwarded-For is ignored."""
+        self.assertEqual(self.ip("203.0.113.9", forwarded="198.51.100.1"), "203.0.113.9")
+
+    def test_cloudflare_peer_names_the_client(self):
+        """Behind Cloudflare the CF-Connecting-IP header is the client."""
+        self.assertEqual(self.ip("173.245.48.1", cf="198.51.100.7"), "198.51.100.7")
+
+    def test_local_proxy_chain_is_peeled(self):
+        """Behind a local proxy the last untrusted hop is the client; an all-trusted chain gives its first hop."""
+        self.assertEqual(self.ip("127.0.0.1", forwarded="198.51.100.1, 198.51.100.2"), "198.51.100.2")
+        self.assertEqual(self.ip("127.0.0.1", forwarded="127.0.0.2"), "127.0.0.2")
+        self.assertEqual(self.ip(""), "0.0.0.0")
+
+
 class TurnstileTests(TestCase):
     """The login checks Turnstile when both keys are set."""
 
@@ -160,6 +199,17 @@ class TurnstileTests(TestCase):
         with mock.patch("my_shop.turnstile.verify_token", return_value=True):
             response = self.client.post("/login/", {"username": "staff", "password": "pass", "cf-turnstile-response": "t"})
         self.assertRedirects(response, "/", fetch_redirect_response=False)
+
+    @override_settings(TURNSTILE_SECRET_KEY="secret")
+    def test_verify_token_reads_cloudflare_answer(self):
+        """Cloudflare's success flag decides; a network failure counts as invalid."""
+        answer = mock.MagicMock()
+        answer.__enter__.return_value = io.BytesIO(b'{"success": true}')
+        with mock.patch("urllib.request.urlopen", return_value=answer) as urlopen:
+            self.assertTrue(verify_token("t", "198.51.100.1"))
+        self.assertIn(b"secret=secret", urlopen.call_args.kwargs["data"])
+        with mock.patch("urllib.request.urlopen", side_effect=TimeoutError), self.assertLogs("my_shop.turnstile"):
+            self.assertFalse(verify_token("t", "198.51.100.1"))
 
 
 class McpTests(DemoTestCase):
