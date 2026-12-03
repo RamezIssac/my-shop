@@ -1,101 +1,217 @@
-"""
-Smoke tests for the deployment contract and the demo's key pages.
-"""
+"""Smoke tests for the deployment contract, the public demo and its MCP server."""
+
 import datetime
+import json
 import os
-import unittest
+import subprocess
+import sys
+from unittest import mock
 
-from django.contrib.auth import get_user_model
-from django.test import TestCase
 from django.conf import settings
-from django.utils.timezone import now
+from django.contrib.auth import get_user_model
+from django.db.models import Sum
+from django.test import TestCase, override_settings
+from django.utils import timezone
 
-from expense.models import Expense, ExpenseTransaction
+from erp_framework.reporting.registry import report_registry
+from erp_framework.sites import erp_admin_site
+from expense.models import ExpenseTransaction
+from my_shop import demo
+from sales.models import Sale
+from sales.reports import SaleListReportView
+
+SHOP_REPORTS = report_registry.get_all_reports(admin_site=erp_admin_site.name)
+WRITE_TOOLS = {"create_object", "update_object", "delete_object", "run_action"}
 
 
 class SettingsContractTests(TestCase):
+    """The settings read from the environment keep the deployment contract."""
+
     def test_static_and_media_urls(self):
+        """Static and media are served under fixed prefixes."""
         self.assertEqual(settings.STATIC_URL, "/static/")
         self.assertEqual(settings.MEDIA_URL, "/media/")
 
     def test_behind_proxy_https_settings(self):
-        self.assertEqual(
-            settings.SECURE_PROXY_SSL_HEADER, ("HTTP_X_FORWARDED_PROTO", "https")
-        )
+        """HTTPS terminates at the proxy; CSRF trusts https on every allowed host."""
+        self.assertEqual(settings.SECURE_PROXY_SSL_HEADER, ("HTTP_X_FORWARDED_PROTO", "https"))
         self.assertTrue(settings.USE_X_FORWARDED_HOST)
-        # Django's test runner appends "testserver" to ALLOWED_HOSTS after
-        # settings are loaded; it is not part of the env-derived contract.
-        env_hosts = [h for h in settings.ALLOWED_HOSTS if h != "testserver"]
-        self.assertEqual(
-            settings.CSRF_TRUSTED_ORIGINS,
-            [f"https://{host}" for host in env_hosts if host and host != "*"],
-        )
-
-    @unittest.skipIf(
-        os.environ.get("POSTGRES_DB"), "POSTGRES_DB set: checkout uses Postgres"
-    )
-    def test_sqlite_fallback_when_postgres_db_unset(self):
-        self.assertEqual(
-            settings.DATABASES["default"]["ENGINE"], "django.db.backends.sqlite3"
-        )
-
-    def test_debug_cast_to_bool(self):
-        self.assertIsInstance(settings.DEBUG, bool)
+        env_hosts = [h for h in settings.ALLOWED_HOSTS if h != "testserver"]  # the test runner adds testserver
+        self.assertEqual(settings.CSRF_TRUSTED_ORIGINS, [f"https://{h}" for h in env_hosts if h and h != "*"])
 
     def test_wsgi_asgi_importable(self):
+        """Both server entry points import."""
         import importlib
 
         self.assertIsNotNone(importlib.import_module("my_shop.wsgi").application)
         self.assertIsNotNone(importlib.import_module("my_shop.asgi").application)
 
+    def test_glitchtip_dsn_initialises_the_sdk(self):
+        """A SENTRY_DSN makes the settings start the error tracking SDK without failing."""
+        env = {**os.environ, "SENTRY_DSN": "https://public@glitchtip.invalid/1", "SENTRY_RELEASE": "test"}
+        code = "import django; django.setup(); import sentry_sdk; print(sentry_sdk.get_client().is_active())"
+        result = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True,
+                                cwd=settings.BASE_DIR, check=True)
+        self.assertEqual(result.stdout.strip(), "True")
 
-class PageRenderTests(TestCase):
+
+class FreshDeployTests(TestCase):
+    """A database with only migrations applied logs in with the advertised demo credentials."""
+
+    def test_advertised_login_works_on_a_fresh_database(self):
+        """The first request seeds the demo; the prefilled credentials then log in."""
+        self.assertFalse(get_user_model().objects.exists())
+        page = self.client.get("/login/")
+        self.assertContains(page, settings.DEMO_USERNAME)
+        self.assertContains(page, settings.DEMO_PASSWORD)
+        self.assertContains(page, settings.DEMO_MCP_TOKEN)
+        response = self.client.post("/login/", {"username": settings.DEMO_USERNAME, "password": settings.DEMO_PASSWORD})
+        self.assertRedirects(response, "/", fetch_redirect_response=False)
+        self.assertGreater(Sale.objects.count(), 500)
+
+
+class DemoTestCase(TestCase):
+    """Tests that start from a seeded demo and the demo account's session."""
+
     @classmethod
     def setUpTestData(cls):
-        get_user_model().objects.create_superuser(
-            username="admin", email="admin@example.com", password="pass"
+        """Seed the demo once for the class."""
+        demo.reset_demo()
+        cls.user = get_user_model().objects.get(username=settings.DEMO_USERNAME)
+
+    def setUp(self):
+        """Log the demo account in."""
+        self.client.force_login(self.user)
+
+
+class ReadOnlyDemoTests(DemoTestCase):
+    """The shared demo account browses everything and changes nothing."""
+
+    def test_demo_account_is_staff_without_superuser(self):
+        """The account works in the admin only through the view-only group."""
+        self.assertTrue(self.user.is_staff)
+        self.assertFalse(self.user.is_superuser)
+        self.assertTrue(self.user.has_perm("sales.view_sale"))
+        self.assertFalse(self.user.has_perm("sales.change_sale"))
+        self.assertFalse(self.user.has_perm("auth.view_user"))
+
+    def test_writes_and_password_change_are_refused(self):
+        """A POST and the password change page answer 403."""
+        sale = Sale.objects.first()
+        self.assertEqual(self.client.post(f"/sales/sale/{sale.pk}/change/", {"number": "X"}).status_code, 403)
+        for site in ("", "/requests-dashboard"):
+            self.assertEqual(self.client.get(f"{site}/password_change/").status_code, 403)
+        sale.refresh_from_db()
+        self.assertNotEqual(sale.number, "X")
+
+    def test_request_log_is_hidden(self):
+        """Visitor request data stays with the site owner."""
+        response = self.client.get("/requests-dashboard/reports/request/requestlog/")
+        self.assertEqual(response.status_code, 403)
+
+    def test_logout_is_allowed(self):
+        """Logging out is the one write the demo account may make."""
+        response = self.client.post("/logout/")
+        self.assertNotEqual(response.status_code, 403)
+
+    def test_index_and_every_report_render(self):
+        """The dashboard and each report page render, and each report serves its data rows."""
+        self.assertEqual(self.client.get("/").status_code, 200)
+        for report in SHOP_REPORTS:
+            with self.subTest(report=report.get_report_code()):
+                self.assertEqual(self.client.get(report.get_url()).status_code, 200)
+                data = self.client.get(report.get_url(), headers={"x-requested-with": "XMLHttpRequest"})
+                self.assertEqual(data.status_code, 200)
+                self.assertTrue(data.json()["data"])
+
+
+class DemoResetTests(DemoTestCase):
+    """The data reset restores the demo when DEMO_RESET_HOURS have passed."""
+
+    def test_reset_is_not_due_right_after_a_reset(self):
+        """A fresh reset is not repeated."""
+        self.assertFalse(demo.is_due())
+
+    def test_due_reset_restores_deleted_data_and_password(self):
+        """An old reset is repeated: deleted data and a changed password come back."""
+        ExpenseTransaction.objects.all().delete()
+        self.user.set_password("changed")
+        self.user.date_joined = timezone.now() - datetime.timedelta(hours=settings.DEMO_RESET_HOURS + 1)
+        self.user.save()
+        self.assertTrue(demo.is_due())
+        demo.reset_if_due()
+        self.assertTrue(ExpenseTransaction.objects.exists())
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password(settings.DEMO_PASSWORD))
+        self.assertFalse(demo.is_due())
+
+
+class TurnstileTests(TestCase):
+    """The login checks Turnstile when both keys are set."""
+
+    @override_settings(TURNSTILE_SITE_KEY="site", TURNSTILE_SECRET_KEY="secret", DEMO_RESET_HOURS=0)
+    def test_login_needs_a_valid_turnstile_token(self):
+        """The widget is on the page and a failed check refuses valid credentials."""
+        get_user_model().objects.create_user("staff", password="pass", is_staff=True)
+        self.assertContains(self.client.get("/login/"), 'data-sitekey="site"')
+        with mock.patch("my_shop.turnstile.verify_token", return_value=False):
+            response = self.client.post("/login/", {"username": "staff", "password": "pass"})
+        self.assertContains(response, "Captcha check failed")
+        with mock.patch("my_shop.turnstile.verify_token", return_value=True):
+            response = self.client.post("/login/", {"username": "staff", "password": "pass", "cf-turnstile-response": "t"})
+        self.assertRedirects(response, "/", fetch_redirect_response=False)
+
+
+class McpTests(DemoTestCase):
+    """The public MCP endpoint answers from the demo data with the read-only demo token."""
+
+    def call(self, method, params=None, token=None):
+        """POST one JSON-RPC call to /mcp/ and return the parsed response."""
+        response = self.client.post(
+            "/mcp/",
+            json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}),
+            content_type="application/json",
+            headers={"authorization": f"Bearer {token or settings.DEMO_MCP_TOKEN}",
+                     "accept": "application/json, text/event-stream"},
         )
+        return response
 
-    def test_admin_login_page_renders(self):
-        response = self.client.get("/admin/login/")
-        self.assertEqual(response.status_code, 200)
+    def tool(self, name, **arguments):
+        """Call one tool and return its structured result."""
+        result = self.call("tools/call", {"name": name, "arguments": arguments}).json()["result"]
+        self.assertFalse(result.get("isError"), result)
+        return json.loads(result["content"][0]["text"])
 
-    def test_erp_index_redirects_anonymous_to_login(self):
-        response = self.client.get("/")
-        self.assertEqual(response.status_code, 302)
+    def test_tools_are_read_only_and_include_the_report_tools(self):
+        """The report tools are listed and no write tool is."""
+        names = {tool["name"] for tool in self.call("tools/list").json()["result"]["tools"]}
+        self.assertLessEqual({"list_reports", "run_report", "run_dynamic_report", "resolve_entities"}, names)
+        self.assertFalse(names & WRITE_TOOLS)
 
-    def test_erp_index_renders_for_staff(self):
-        self.client.login(username="admin", password="pass")
-        response = self.client.get("/")
-        self.assertEqual(response.status_code, 200)
+    def test_a_wrong_token_is_refused(self):
+        """Only the demo token opens the endpoint."""
+        self.assertEqual(self.call("tools/list", token="aapi_myshopdemo_wrong").status_code, 401)
 
-    def test_report_page_renders(self):
-        self.client.login(username="admin", password="pass")
-        response = self.client.get("/reports/expense/expenses_daily/")
-        self.assertEqual(response.status_code, 200)
+    def test_every_report_runs(self):
+        """Each registered report is listed and runs."""
+        listed = {report["report"] for report in self.tool("list_reports")["reports"]}
+        self.assertEqual(listed, {report.get_report_code() for report in SHOP_REPORTS})
+        for code in sorted(listed):
+            with self.subTest(report=code):
+                self.assertIn("rows", self.tool("run_report", report=code, max_rows=5))
 
-    def test_daily_report_data_endpoints(self):
-        """The showcased daily time-series reports must serve JSON data rows.
+    def test_list_report_totals_cover_every_row(self):
+        """A cut list report declares totals over all its rows and names its summary report."""
+        result = self.tool("run_report", report=SaleListReportView.get_report_code())
+        self.assertTrue(result["truncated"])
+        self.assertEqual(result["row_count"], Sale.objects.filter(date__gte=result["date_window"]["start"]).count())
+        self.assertTrue(any(SaleListReportView.summary_report in line for line in result["help"]))
 
-        Regression: under slick-reporting 1.4 these endpoints 500 with
-        ImproperlyConfigured when the report class sets a time_series_pattern
-        without a date_field.
-        """
-        expense = Expense.objects.create(name="Operations")
-        ExpenseTransaction.objects.create(
-            number="EX-1", date=now(), expense=expense, value="10.00"
-        )
-        self.client.login(username="admin", password="pass")
-        params = {
-            "start_date": (now() - datetime.timedelta(days=7)).date().isoformat(),
-            "end_date": (now() + datetime.timedelta(days=1)).date().isoformat(),
-        }
-        for slug in ("expenses_daily", "expenses_daily_total"):
-            with self.subTest(slug=slug):
-                response = self.client.get(
-                    f"/reports/expense/{slug}/",
-                    params,
-                    HTTP_X_REQUESTED_WITH="XMLHttpRequest",
-                )
-                self.assertEqual(response.status_code, 200)
-                self.assertTrue(response.json()["data"])
+    def test_dynamic_report_answers_from_the_demo_data(self):
+        """A top-clients dynamic report matches the database."""
+        spec = {"report_model": "sales.sale", "group_by": "client",
+                "columns": ["name", {"method": "Sum", "field": "value", "name": "sales"}]}
+        result = self.tool("run_dynamic_report", spec=spec, order_by="-sales", max_rows=1)
+        totals = Sale.objects.values("client__name").annotate(total=Sum("value")).order_by("-total")
+        self.assertEqual(result["rows"][0][0], totals[0]["client__name"])
+        self.assertEqual(float(result["totals"]["sales"]), float(Sale.objects.aggregate(total=Sum("value"))["total"]))

@@ -7,7 +7,7 @@ from django.utils.translation import gettext_lazy as _
 
 
 class Purchase(models.Model):
-    number = models.CharField(max_length=100, verbose_name=_("Sale Number"))
+    number = models.CharField(max_length=100, verbose_name=_("Purchase Number"))
     date = models.DateTimeField(verbose_name=_("Date"))
     notes = models.TextField(blank=True, null=True, verbose_name=_("Notes"))
 

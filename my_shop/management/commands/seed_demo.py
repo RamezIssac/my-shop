@@ -1,55 +1,16 @@
-"""
-One-shot demo seeding: a demo login plus all sample data.
-
-Wraps the app-provided seed commands so onboarding is a single step:
-
-    python manage.py migrate
-    python manage.py seed_demo
-    python manage.py runserver
-
-Creates (idempotently) the demo superuser ``test`` / ``testuser123``
-advertised on the login page, then delegates to ``create_entries`` and
-``create_purchase_entries`` for the sales / purchase / expense sample data.
-"""
-from django.contrib.auth import get_user_model
-from django.core.management import call_command
+from django.conf import settings
 from django.core.management.base import BaseCommand
 
-DEMO_USERNAME = "test"
-DEMO_PASSWORD = "testuser123"
+from my_shop.demo import reset_demo
 
 
 class Command(BaseCommand):
-    help = "Seed the demo: demo login (test/testuser123) plus all sample data"
+    """Reset the demo by hand: the read-only demo login, its MCP token and a fresh year of shop data."""
+
+    help = "Restore the demo login and MCP token, then replace the shop data with a fresh seed."
 
     def handle(self, *args, **options):
-        user_model = get_user_model()
-        user, created = user_model.objects.get_or_create(
-            username=DEMO_USERNAME,
-            defaults={"is_staff": True, "is_superuser": True},
-        )
-        # create_entries deletes non-superusers, so make sure the demo login
-        # is (and stays) a superuser with the documented password.
-        changed = False
-        if not (user.is_staff and user.is_superuser):
-            user.is_staff = True
-            user.is_superuser = True
-            changed = True
-        user.set_password(DEMO_PASSWORD)
-        user.save()
-        self.stdout.write(
-            self.style.SUCCESS(
-                f"Demo login ready: username '{DEMO_USERNAME}' "
-                f"password '{DEMO_PASSWORD}'"
-            )
-        )
-
-        call_command("create_entries")
-        call_command("create_purchase_entries")
-
-        self.stdout.write(
-            self.style.SUCCESS(
-                "Demo seeded. Run 'python manage.py runserver' and log in "
-                f"at / with '{DEMO_USERNAME}' / '{DEMO_PASSWORD}'."
-            )
-        )
+        """Run the reset and print what it created."""
+        summary = reset_demo()
+        self.stdout.write(self.style.SUCCESS(f"Demo seeded: {summary}"))
+        self.stdout.write(f"Log in with '{settings.DEMO_USERNAME}' / '{settings.DEMO_PASSWORD}'.")

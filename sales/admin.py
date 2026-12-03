@@ -4,12 +4,21 @@ from erp_framework.admin.admin import EntityAdmin
 from .models import Client, Product, Sale
 from erp_framework.sites import erp_admin_site
 
-# Register your models here.
-erp_admin_site.register(Client, EntityAdmin)
-erp_admin_site.register(Product)
+class ClientAdmin(EntityAdmin):
+    mcp_description = "A customer the shop sells to; each sale names one client."
+
+
+class ProductAdmin(admin.ModelAdmin):
+    mcp_description = "An item the shop buys from suppliers and sells to clients."
+    search_fields = ["name"]
+
+
+erp_admin_site.register(Client, ClientAdmin)
+erp_admin_site.register(Product, ProductAdmin)
 
 
 class SaleAdmin(admin.ModelAdmin):
+    mcp_description = "A sale of one product to one client: quantity times price gives its value."
     list_display = ["number", "date", "client", "product", "quantity", "price", "value"]
     list_display_links = ["number"]
     list_filter = ["client", "product", "date"]

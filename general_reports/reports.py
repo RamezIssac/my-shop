@@ -4,29 +4,18 @@ from django.utils.translation import gettext_lazy as _
 from erp_framework.reporting.registry import register_report_view
 from erp_framework.reporting.views import ReportView
 from slick_reporting.fields import SlickReportField
-from erp_framework.doc_types import doc_type_registry, DocType
 from .models import Profitability
 
-
-@doc_type_registry.register
-class SalesTransaction(DocType):
-    name = "saletransaction"
-    verbose_name = _("Sale Transaction")
-    plus_side = (Profitability,)
-
-
-#
-@doc_type_registry.register
-class ExpenseTransaction(DocType):
-    name = "expensetransaction"
-    verbose_name = _("Expense Transaction")
-    minus_side = (Profitability,)
+# Profitability rows: sales add to profit, expenses subtract from it.
+PROFIT_PLUS = ["saletransaction"]
+PROFIT_MINUS = ["expensetransaction"]
 
 
 @register_report_view
 class ProfitabilityReport(ReportView):
     date_field = "date"
     report_title = _("Total Profitability Report")
+    report_question = _("How much did sales bring in against expenses?")
     report_model = Profitability  # None #ExpenseReportModel
     base_model = Profitability
     # date_field = "date"
@@ -35,19 +24,19 @@ class ProfitabilityReport(ReportView):
 
     columns = ["type", SlickReportField.create(Sum, "value", verbose_name=_("Value"))]
     doc_type_field_name = "type"
-
-    # def get_doc_types_q_filters(self):
-    #     return [Q(type__in=["saletransaction"])], [
-    #         Q(type__in=["expensetransaction", "salereturn", "sales"])
-    #     ]
+    doc_type_plus_list = PROFIT_PLUS
+    doc_type_minus_list = PROFIT_MINUS
 
 
 @register_report_view
 class ProfitabilityReportMonthly(ReportView):
     report_title = _("Profitability Report Monthly")
+    report_question = _("How much did sales bring in against expenses per month?")
     report_model = Profitability  # None #ExpenseReportModel
     base_model = Profitability
     doc_type_field_name = "type"
+    doc_type_plus_list = PROFIT_PLUS
+    doc_type_minus_list = PROFIT_MINUS
     date_field = "date"
 
     group_by = "type"
