@@ -161,3 +161,4 @@ cython_debug/
 
 my_shop/live_settings.py
 collected_static/
+/proofs/
