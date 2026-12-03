@@ -13,7 +13,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group, Permission
 from django.db import transaction
 from django.http import HttpResponseForbidden
-from django.urls import Resolver404, resolve
+from django.urls import resolve
 from django.utils import timezone
 
 from admin_api.models import ApiToken, TOKEN_PREFIX, hash_secret
@@ -114,10 +114,7 @@ def read_only_demo(get_response):
     def middleware(request):
         """Refuse a write or a password change by the demo account."""
         if request.user.is_authenticated and request.user.get_username() == settings.DEMO_USERNAME:
-            try:
-                url_name = resolve(request.path_info).url_name
-            except Resolver404:
-                url_name = None  # pragma: no mutate
+            url_name = resolve(request.path_info).url_name
             is_write = request.method not in SAFE_METHODS and url_name not in WRITABLE_URLS
             if is_write or url_name == "password_change":
                 return HttpResponseForbidden("The demo account is read-only.")
