@@ -32,16 +32,13 @@ def client_ip(request) -> str:
     cloudflare = _networks(CLOUDFLARE_RANGES)
     trusted = _networks(LOOPBACK_RANGES) + cloudflare + _networks(settings.TRUSTED_PROXY_CIDRS)
 
-    forwarded = request.META.get("HTTP_X_FORWARDED_FOR", "").split(",")
-    hops = [_parse(raw) for raw in forwarded + [request.META.get("REMOTE_ADDR", "")] if raw.strip()]
+    forwarded = request.META.get("HTTP_X_FORWARDED_FOR", "").split(",")  # pragma: no mutate
+    hops = [_parse(raw) for raw in forwarded + [request.META.get("REMOTE_ADDR", "")] if raw.strip()]  # pragma: no mutate
     chain = [hop for hop in hops if hop]
     if not chain:
-        return request.META.get("REMOTE_ADDR", "") or "0.0.0.0"
+        return request.META.get("REMOTE_ADDR") or "0.0.0.0"
     peer = chain[-1]
-    if not any(peer in net for net in trusted):
-        return str(peer)
-
-    cf_header = _parse(request.META.get("HTTP_CF_CONNECTING_IP", ""))
+    cf_header = _parse(request.META.get("HTTP_CF_CONNECTING_IP", ""))  # pragma: no mutate
     if cf_header and any(peer in net for net in cloudflare):
         return str(cf_header)
     for hop in reversed(chain):

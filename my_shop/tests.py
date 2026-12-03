@@ -15,6 +15,7 @@ from django.db.models import Sum
 from django.test import RequestFactory, SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
 
+from erp_framework.base.helpers import report_access_function
 from erp_framework.reporting.registry import report_registry
 from erp_framework.sites import erp_admin_site
 from expense.models import ExpenseTransaction
@@ -113,6 +114,19 @@ class ReadOnlyDemoTests(DemoTestCase):
         response = self.client.get("/requests-dashboard/reports/request/requestlog/")
         self.assertEqual(response.status_code, 403)
 
+    def test_head_and_options_are_reads(self):
+        """HEAD and OPTIONS pass the read-only guard."""
+        self.assertNotEqual(self.client.head("/").status_code, 403)
+        self.assertNotEqual(self.client.options("/").status_code, 403)
+
+    def test_reports_can_be_printed_and_exported(self):
+        """The demo group may view, print and export every report."""
+        request = RequestFactory().get("/")
+        request.user = self.user
+        for permission in ("view", "print", "export"):
+            for report in SHOP_REPORTS:
+                self.assertTrue(report_access_function(request, permission, report), (permission, report))
+
     def test_unknown_path_write_is_refused(self):
         """A POST to a path no URL matches is refused before it reaches a view."""
         self.assertEqual(self.client.post("/no-such-page/").status_code, 403)
@@ -177,6 +191,20 @@ class ClientIpTests(SimpleTestCase):
     def test_cloudflare_peer_names_the_client(self):
         """Behind Cloudflare the CF-Connecting-IP header is the client."""
         self.assertEqual(self.ip("173.245.48.1", cf="198.51.100.7"), "198.51.100.7")
+        self.assertEqual(self.ip("173.245.48.1", forwarded="198.51.100.8"), "198.51.100.8")
+
+    def test_cf_header_counts_only_from_cloudflare(self):
+        """A local proxy's request with a CF-Connecting-IP header keeps the forwarded client."""
+        self.assertEqual(self.ip("127.0.0.1", forwarded="198.51.100.1", cf="198.51.100.9"), "198.51.100.1")
+
+    @override_settings(TRUSTED_PROXY_CIDRS=["10.1.2.3/8"])
+    def test_configured_proxy_cidr_with_host_bits_is_trusted(self):
+        """A TRUSTED_PROXY_CIDRS entry with host bits still names a network."""
+        self.assertEqual(self.ip("10.9.9.9", forwarded="198.51.100.1"), "198.51.100.1")
+
+    def test_unparsable_remote_addr_is_returned_as_is(self):
+        """Without any parsable hop the raw REMOTE_ADDR is the answer."""
+        self.assertEqual(self.ip("unix-socket"), "unix-socket")
 
     def test_local_proxy_chain_is_peeled(self):
         """Behind a local proxy the last untrusted hop is the client; an all-trusted chain gives its first hop."""

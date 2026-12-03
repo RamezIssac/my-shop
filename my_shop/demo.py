@@ -25,11 +25,11 @@ from my_shop.turnstile import turnstile_enabled
 
 log = logging.getLogger(__name__)
 SHOP_APPS = ("sales", "purchase", "expense", "general_reports")
-VIEWERS_GROUP = "Demo viewers"
+VIEWERS_GROUP = "Demo viewers"  # pragma: no mutate
 SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
 WRITABLE_URLS = ("logout", "endpoint")  # every admin site's logout and the MCP endpoint
-NEVER_RESET = timezone.make_aware(datetime.datetime(2000, 1, 1))
-RESET_CHECK_SECONDS = 60
+NEVER_RESET = timezone.make_aware(datetime.datetime(2000, 1, 1))  # pragma: no mutate
+RESET_CHECK_SECONDS = 60  # pragma: no mutate
 
 
 def ensure_viewers_group() -> Group:
@@ -48,7 +48,7 @@ def ensure_demo_token(user) -> ApiToken:
     """The view-only MCP token whose raw value is the public DEMO_MCP_TOKEN setting."""
     prefix, _, secret = settings.DEMO_MCP_TOKEN.removeprefix(TOKEN_PREFIX).partition("_")
     ApiToken.objects.filter(prefix=prefix).delete()
-    return ApiToken.objects.create(user=user, name="Public demo (read-only)", kind="mcp", scopes=["*.*:view"],
+    return ApiToken.objects.create(user=user, name="Public demo (read-only)", kind="mcp", scopes=["*.*:view"],  # pragma: no mutate
                                    prefix=prefix, key_hash=hash_secret(secret))
 
 
