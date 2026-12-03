@@ -5,10 +5,14 @@ from .models import Client, Product, Sale
 from erp_framework.sites import erp_admin_site
 
 class ClientAdmin(EntityAdmin):
+    """Clients, with their MCP description."""
+
     mcp_description = "A customer the shop sells to; each sale names one client."
 
 
 class ProductAdmin(admin.ModelAdmin):
+    """Products, searchable by name."""
+
     mcp_description = "An item the shop buys from suppliers and sells to clients."
     search_fields = ["name"]
 

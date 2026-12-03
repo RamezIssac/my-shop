@@ -13,6 +13,8 @@ from .models import Expense, ExpenseTransaction
 
 @register_report_view
 class ExpensesStatement(ListReportView):
+    """Every expense payment in the date range, with their total."""
+
     report_model = ExpenseTransaction
     base_model = Expense
     date_field = "date"

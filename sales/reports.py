@@ -11,6 +11,8 @@ from .models import Sale, Product
 
 @register_report_view
 class SaleListReportView(ListReportView):
+    """Every sale in the date range, with their total."""
+
     report_model = Sale
     base_model = Sale
     date_field = "date"

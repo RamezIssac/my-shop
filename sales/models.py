@@ -6,6 +6,8 @@ from erp_framework.base.models import EntityModel
 # Create your models here.
 class Client(EntityModel):
     class Meta:
+        """Names shown in the admin and over MCP."""
+
         verbose_name = _("Client")
         verbose_name_plural = _("Clients")
 
@@ -17,6 +19,8 @@ class Product(models.Model):
     name = models.CharField(max_length=100, verbose_name=_("Product Name"))
 
     class Meta:
+        """Names shown in the admin and over MCP."""
+
         verbose_name = _("Product")
         verbose_name_plural = _("Products")
 
@@ -41,6 +45,8 @@ class Sale(models.Model):
     )
 
     class Meta:
+        """Names shown in the admin and over MCP."""
+
         verbose_name = _("Sale")
         verbose_name_plural = _("Sales")
 
