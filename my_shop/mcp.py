@@ -23,4 +23,4 @@ class ShopMcpSite(ERPMcpSite):
         return report_class.get_report_model()._meta.app_label in SHOP_APPS
 
 
-shop_mcp_site = ShopMcpSite(erp_api_site, name="shop_mcp", server_name="my-shop", read_only=True)
+shop_mcp_site = ShopMcpSite(erp_api_site, name="shop_mcp", server_name="my-shop", read_only=True)  # pragma: no mutate

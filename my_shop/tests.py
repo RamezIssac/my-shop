@@ -4,6 +4,7 @@ import datetime
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 from unittest import mock
@@ -18,11 +19,13 @@ from django.utils import timezone
 from erp_framework.base.helpers import report_access_function
 from erp_framework.reporting.registry import report_registry
 from erp_framework.sites import erp_admin_site
-from expense.models import ExpenseTransaction
-from my_shop import demo
+from expense.models import Expense, ExpenseTransaction
+from my_shop import demo, seed
+from my_shop.middleware import client_ip_middleware
+from purchase.models import Purchase
 from my_shop.client_ip import client_ip
 from my_shop.turnstile import verify_token
-from sales.models import Sale
+from sales.models import Product, Sale
 from sales.reports import SaleListReportView
 
 SHOP_REPORTS = report_registry.get_all_reports(admin_site=erp_admin_site.name)
@@ -67,9 +70,11 @@ class FreshDeployTests(TestCase):
         """The first request seeds the demo; the prefilled credentials then log in."""
         self.assertFalse(get_user_model().objects.exists())
         page = self.client.get("/login/")
-        self.assertContains(page, settings.DEMO_USERNAME)
-        self.assertContains(page, settings.DEMO_PASSWORD)
+        self.assertContains(page, f"Username <code>{settings.DEMO_USERNAME}</code>")
+        self.assertContains(page, f"password <code>{settings.DEMO_PASSWORD}</code>")
         self.assertContains(page, settings.DEMO_MCP_TOKEN)
+        self.assertContains(page, f"resets every {settings.DEMO_RESET_HOURS} hours; last reset")
+        self.assertNotContains(page, "cf-turnstile")
         response = self.client.post("/login/", {"username": settings.DEMO_USERNAME, "password": settings.DEMO_PASSWORD})
         self.assertRedirects(response, "/", fetch_redirect_response=False)
         self.assertGreater(Sale.objects.count(), 500)
@@ -103,7 +108,8 @@ class ReadOnlyDemoTests(DemoTestCase):
     def test_writes_and_password_change_are_refused(self):
         """A POST and the password change page answer 403."""
         sale = Sale.objects.first()
-        self.assertEqual(self.client.post(f"/sales/sale/{sale.pk}/change/", {"number": "X"}).status_code, 403)
+        self.assertContains(self.client.post(f"/sales/sale/{sale.pk}/change/", {"number": "X"}),
+                            "The demo account is read-only.", status_code=403)
         for site in ("", "/requests-dashboard"):
             self.assertEqual(self.client.get(f"{site}/password_change/").status_code, 403)
         sale.refresh_from_db()
@@ -113,6 +119,11 @@ class ReadOnlyDemoTests(DemoTestCase):
         """Visitor request data stays with the site owner."""
         response = self.client.get("/requests-dashboard/reports/request/requestlog/")
         self.assertEqual(response.status_code, 403)
+
+    def test_other_staff_accounts_may_write(self):
+        """The guard binds the demo account only."""
+        self.client.force_login(get_user_model().objects.create_superuser("owner", password="pass"))
+        self.assertNotEqual(self.client.post("/no-such-page/").status_code, 403)
 
     def test_head_and_options_are_reads(self):
         """HEAD and OPTIONS pass the read-only guard."""
@@ -202,6 +213,12 @@ class ClientIpTests(SimpleTestCase):
         """A TRUSTED_PROXY_CIDRS entry with host bits still names a network."""
         self.assertEqual(self.ip("10.9.9.9", forwarded="198.51.100.1"), "198.51.100.1")
 
+    def test_middleware_rewrites_remote_addr(self):
+        """django-request logs the resolved client."""
+        request = RequestFactory().get("/", REMOTE_ADDR="127.0.0.1", HTTP_X_FORWARDED_FOR="198.51.100.1")
+        client_ip_middleware(lambda req: req)(request)
+        self.assertEqual(request.META["REMOTE_ADDR"], "198.51.100.1")
+
     def test_unparsable_remote_addr_is_returned_as_is(self):
         """Without any parsable hop the raw REMOTE_ADDR is the answer."""
         self.assertEqual(self.ip("unix-socket"), "unix-socket")
@@ -213,6 +230,86 @@ class ClientIpTests(SimpleTestCase):
         self.assertEqual(self.ip(""), "0.0.0.0")
 
 
+class DemoResetScheduleTests(DemoTestCase):
+    """When the reset runs."""
+
+    def test_reset_is_due_exactly_at_the_interval(self):
+        """A reset DEMO_RESET_HOURS old is due."""
+        due_at = demo.last_reset() + datetime.timedelta(hours=settings.DEMO_RESET_HOURS)
+        with mock.patch("my_shop.demo.timezone.now", return_value=due_at):
+            self.assertTrue(demo.is_due())
+
+    @override_settings(DEMO_RESET_HOURS=0)
+    def test_zero_hours_turns_the_reset_off(self):
+        """With DEMO_RESET_HOURS=0 requests never reset."""
+        with mock.patch("my_shop.demo.reset_if_due") as reset_if_due:
+            self.client.get("/login/")
+        reset_if_due.assert_not_called()
+
+    def test_each_worker_checks_once_a_minute(self):
+        """Two requests in a row check the schedule once."""
+        with mock.patch("my_shop.demo.reset_if_due") as reset_if_due:
+            self.client.get("/login/")
+            self.client.get("/login/")
+        self.assertEqual(reset_if_due.call_count, 1)
+
+
+class SeedDataTests(TestCase):
+    """The seeded year keeps the shapes the reports and the MCP answers rely on."""
+
+    TODAY = datetime.date(2026, 3, 15)
+
+    @classmethod
+    def setUpTestData(cls):
+        """Seed once with a fixed end date."""
+        owner = get_user_model().objects.create_user("owner")
+        cls.summary = seed.seed_data(owner, today=cls.TODAY)
+
+    def test_summary_counts_what_was_created(self):
+        """The summary names each kind of record with its count."""
+        self.assertEqual(self.summary, {"clients": 9, "products": 9, "sales": Sale.objects.count(),
+                                        "purchases": Purchase.objects.count(),
+                                        "expense payments": ExpenseTransaction.objects.count()})
+
+    def test_every_day_of_the_window_has_sales(self):
+        """Sales run on each of the DAYS + 1 days ending today."""
+        days = {sale.date.date() for sale in Sale.objects.all()}
+        self.assertEqual(len(days), seed.DAYS + 1)
+        self.assertEqual(max(days), self.TODAY)
+
+    def test_values_are_quantity_times_price_within_the_price_lists(self):
+        """Sales sell near list price, purchases cost 55 to 75 percent of it."""
+        for model, low, high in ((Sale, 0.95, 1.1), (Purchase, 0.55, 0.75)):
+            for doc in model.objects.select_related("product"):
+                listed = seed.PRODUCTS[doc.product.name]
+                self.assertEqual(doc.value, doc.quantity * doc.price)
+                self.assertTrue(listed * low - 0.01 <= float(doc.price) <= listed * high + 0.01, doc.number)
+
+    def test_fixed_costs_on_the_first_and_parcels_on_shipping(self):
+        """Rent is paid on each 1st near its amount; other days only pay shipping parcels."""
+        rent = ExpenseTransaction.objects.filter(expense__name="Rent")
+        window = [self.TODAY - datetime.timedelta(days=offset) for offset in range(seed.DAYS + 1)]
+        firsts = {day for day in window if day.day == 1}
+        self.assertEqual({payment.date.date() for payment in rent}, firsts)
+        for payment in rent:
+            self.assertTrue(1800 * 0.9 - 0.01 <= float(payment.value) <= 1800 * 1.1 + 0.01)
+        others = ExpenseTransaction.objects.exclude(date__day=1)
+        self.assertTrue(others.exists())
+        self.assertEqual(set(others.values_list("expense__name", flat=True)), {"Shipping"})
+
+    def test_document_numbers_count_up_per_day(self):
+        """Sale and purchase numbers run 1..n per day; payment numbers carry the expense's first 3 letters."""
+        for model, prefix in ((Sale, "S"), (Purchase, "P")):
+            per_day = {}
+            for number in model.objects.values_list("number", flat=True):
+                match = re.fullmatch(rf"{prefix}-(\d{{8}})-(\d)", number)
+                self.assertIsNotNone(match, number)
+                per_day.setdefault(match[1], []).append(int(match[2]))
+            for numbers in per_day.values():
+                self.assertEqual(sorted(numbers), list(range(1, len(numbers) + 1)))
+        self.assertTrue(ExpenseTransaction.objects.filter(number__regex=r"^E-\d{8}-REN$").exists())
+
+
 class TurnstileTests(TestCase):
     """The login checks Turnstile when both keys are set."""
 
@@ -221,11 +318,22 @@ class TurnstileTests(TestCase):
         """The widget is on the page and a failed check refuses valid credentials."""
         get_user_model().objects.create_user("staff", password="pass", is_staff=True)
         self.assertContains(self.client.get("/login/"), 'data-sitekey="site"')
-        with mock.patch("my_shop.turnstile.verify_token", return_value=False):
+        with mock.patch("my_shop.turnstile.verify_token", return_value=True):
             response = self.client.post("/login/", {"username": "staff", "password": "pass"})
+        self.assertContains(response, "Captcha check failed")
+        with mock.patch("my_shop.turnstile.verify_token", return_value=False):
+            response = self.client.post("/login/", {"username": "staff", "password": "pass", "cf-turnstile-response": "t"})
         self.assertContains(response, "Captcha check failed")
         with mock.patch("my_shop.turnstile.verify_token", return_value=True):
             response = self.client.post("/login/", {"username": "staff", "password": "pass", "cf-turnstile-response": "t"})
+        self.assertRedirects(response, "/", fetch_redirect_response=False)
+
+    @override_settings(TURNSTILE_SITE_KEY="site", DEMO_RESET_HOURS=0)
+    def test_one_key_alone_leaves_turnstile_off(self):
+        """Without the secret key the login needs no token."""
+        get_user_model().objects.create_user("staff", password="pass", is_staff=True)
+        self.assertNotContains(self.client.get("/login/"), "cf-turnstile")
+        response = self.client.post("/login/", {"username": "staff", "password": "pass"})
         self.assertRedirects(response, "/", fetch_redirect_response=False)
 
     @override_settings(TURNSTILE_SECRET_KEY="secret")
@@ -235,7 +343,9 @@ class TurnstileTests(TestCase):
         answer.__enter__.return_value = io.BytesIO(b'{"success": true}')
         with mock.patch("urllib.request.urlopen", return_value=answer) as urlopen:
             self.assertTrue(verify_token("t", "198.51.100.1"))
-        self.assertIn(b"secret=secret", urlopen.call_args.kwargs["data"])
+        self.assertEqual(urlopen.call_args.args[0], "https://challenges.cloudflare.com/turnstile/v0/siteverify")
+        for field in (b"secret=secret", b"response=t", b"remoteip=198.51.100.1"):
+            self.assertIn(field, urlopen.call_args.kwargs["data"])
         with mock.patch("urllib.request.urlopen", side_effect=TimeoutError), self.assertLogs("my_shop.turnstile"):
             self.assertFalse(verify_token("t", "198.51.100.1"))
 
@@ -265,6 +375,14 @@ class McpTests(DemoTestCase):
         names = {tool["name"] for tool in self.call("tools/list").json()["result"]["tools"]}
         self.assertLessEqual({"list_reports", "run_report", "run_dynamic_report", "resolve_entities"}, names)
         self.assertFalse(names & WRITE_TOOLS)
+
+    def test_only_shop_models_are_exposed(self):
+        """list_models names the shop apps' models and nothing else."""
+        listed = json.dumps(self.tool("list_models"))
+        for label in ("sales.sale", "purchase.purchase", "expense.expensetransaction"):
+            self.assertIn(label, listed)
+        self.assertNotIn("reporting.", listed)
+        self.assertNotIn("auth.", listed)
 
     def test_a_wrong_token_is_refused(self):
         """Only the demo token opens the endpoint."""

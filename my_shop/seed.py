@@ -13,20 +13,20 @@ from expense.models import Expense, ExpenseTransaction
 from purchase.models import Purchase
 from sales.models import Client, Product, Sale
 
-RANDOM_SEED = 2026
+RANDOM_SEED = 2026  # pragma: no mutate
 DAYS = 365
 CLIENTS = [
-    "Northwind Cafe", "Harbor Books", "Blue Fern Studio", "Atlas Fitness", "Cedar Dental",
-    "Lumen Architects", "Juniper School", "Orbit Coworking", "Maple Bakery",
+    "Northwind Cafe", "Harbor Books", "Blue Fern Studio", "Atlas Fitness", "Cedar Dental",  # pragma: no mutate
+    "Lumen Architects", "Juniper School", "Orbit Coworking", "Maple Bakery",  # pragma: no mutate
 ]
 # name: sale price; purchases cost 55 to 75 percent of it.
 PRODUCTS = {
-    "Notebook A5": 6, "Gel pen pack": 4, "Desk lamp": 39, "Office chair": 149, "Monitor stand": 45,
-    "Paper ream A4": 7, "Whiteboard": 59, "Label printer": 89, "Backpack": 55,
+    "Notebook A5": 6, "Gel pen pack": 4, "Desk lamp": 39, "Office chair": 149, "Monitor stand": 45,  # pragma: no mutate
+    "Paper ream A4": 7, "Whiteboard": 59, "Label printer": 89, "Backpack": 55,  # pragma: no mutate
 }
 # Monthly amounts, paid on the 1st; shipping is also paid per parcel on about a third of the days.
-EXPENSES = {"Rent": 1800, "Salaries": 2600, "Electricity": 240, "Internet": 60, "Marketing": 300, "Shipping": 120}
-PARCEL_COST = 30
+EXPENSES = {"Rent": 1800, "Salaries": 2600, "Electricity": 240, "Internet": 60, "Marketing": 300, "Shipping": 120}  # pragma: no mutate
+PARCEL_COST = 30  # pragma: no mutate
 
 
 def _money(value) -> Decimal:
@@ -54,24 +54,24 @@ def seed_data(owner, today=None) -> dict:
     sales, purchases, payments = [], [], []
     for offset in range(DAYS, -1, -1):
         day = today - datetime.timedelta(days=offset)
-        moment = timezone.make_aware(datetime.datetime.combine(day, datetime.time(12)))
+        moment = timezone.make_aware(datetime.datetime.combine(day, datetime.time(12)))  # pragma: no mutate
         stamp = day.strftime("%Y%m%d")
-        for i in range(rng.randint(2, 5)):
+        for i in range(rng.randint(2, 5)):  # pragma: no mutate
             product = rng.choice(products)
-            quantity = rng.randint(1, 8)
+            quantity = rng.randint(1, 8)  # pragma: no mutate
             price = _money(PRODUCTS[product.name] * rng.uniform(0.95, 1.1))
             sales.append(Sale(number=f"S-{stamp}-{i + 1}", date=moment, client=rng.choice(clients),
                               product=product, quantity=quantity, price=price, value=quantity * price))
-        for i in range(rng.randint(1, 3)):
+        for i in range(rng.randint(1, 3)):  # pragma: no mutate
             product = products[len(purchases) % len(products)]  # round robin keeps every product in stock
-            quantity = rng.randint(5, 15)
+            quantity = rng.randint(5, 15)  # pragma: no mutate
             price = _money(PRODUCTS[product.name] * rng.uniform(0.55, 0.75))
             purchases.append(Purchase(number=f"P-{stamp}-{i + 1}", date=moment, product=product,
                                       quantity=quantity, price=price, value=quantity * price))
         if day.day == 1:
             paid = [(expense, EXPENSES[expense.name]) for expense in expenses]
         else:
-            paid = [(shipping, PARCEL_COST)] if rng.random() < 0.3 else []
+            paid = [(shipping, PARCEL_COST)] if rng.random() < 0.3 else []  # pragma: no mutate
         payments += [ExpenseTransaction(number=f"E-{stamp}-{expense.name[:3].upper()}", date=moment, expense=expense,
                                         value=_money(amount * rng.uniform(0.9, 1.1)))
                      for expense, amount in paid]

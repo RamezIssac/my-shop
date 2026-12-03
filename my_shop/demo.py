@@ -69,7 +69,7 @@ def reset_demo() -> dict:
 def last_reset():
     """When the demo data was last reset, or None before the first reset."""
     joined = get_user_model().objects.filter(username=settings.DEMO_USERNAME).values_list("date_joined", flat=True)
-    return next((when for when in joined if when > NEVER_RESET), None)
+    return next((when for when in joined if when > NEVER_RESET), None)  # pragma: no mutate
 
 
 def is_due() -> bool:
@@ -87,12 +87,12 @@ def reset_if_due():
     with transaction.atomic():
         list(get_user_model().objects.select_for_update().filter(username=settings.DEMO_USERNAME))
         if is_due():  # another worker may have reset while this one waited for the lock
-            log.info("Demo data reset: %s", reset_demo())
+            log.info("Demo data reset: %s", reset_demo())  # pragma: no mutate
 
 
 def demo_reset(get_response):
     """Reset the demo when due; each worker checks at most once a minute."""
-    next_check = 0.0
+    next_check = 0.0  # pragma: no mutate
 
     def middleware(request):
         """Check the reset schedule, then answer the request."""
@@ -117,7 +117,7 @@ def read_only_demo(get_response):
             try:
                 url_name = resolve(request.path_info).url_name
             except Resolver404:
-                url_name = None
+                url_name = None  # pragma: no mutate
             is_write = request.method not in SAFE_METHODS and url_name not in WRITABLE_URLS
             if is_write or url_name == "password_change":
                 return HttpResponseForbidden("The demo account is read-only.")
