@@ -74,8 +74,9 @@ The server only lists read tools: `list_reports`, `run_report`, `run_dynamic_rep
 ## Library versions
 
 The MCP report tools, the dynamic report and the report row policy are not released yet. `requirements.txt`
-pins django-erp-framework, django-slick-reporting and django-admin-api-mcp to the integration commits a pilot
-ERP project runs; the comment there names them. Everything else is a released PyPI version.
+pins django-erp-framework and django-slick-reporting to the integration commits a pilot ERP project runs.
+django-admin-api-mcp is pinned to the commit with the module name `admin_api`, which the pinned
+erp-framework imports. Everything else is a released PyPI version.
 
 ## Configuration (.env)
 

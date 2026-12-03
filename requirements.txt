@@ -1,6 +1,6 @@
 Django==6.1.4
-# The MCP report tools, the dynamic report and the report row policy exist only in open library PRs.
-# These three are the integration commits a pilot ERP project runs; the PR description lists their PRs.
+# erp-framework and slick-reporting: the MCP report tools, the dynamic report and the row policy are in open PRs.
+# admin-api-mcp: the pinned erp-framework imports its pre-0.1.0 module name `admin_api`.
 django-erp-framework @ git+https://github.com/RamezIssac/django-erp-framework.git@a1ea4a9570006cb21402b8cbbc043bd9a0ec1b7c
 django-slick-reporting @ git+https://github.com/RamezIssac/django-slick-reporting.git@de750711e82563a9aeac6b971692befaef0bf9a3
 django-admin-api-mcp @ git+https://github.com/RamezIssac/django-admin-api.git@c7b74b2a78e8a4b9f0d471802a488d8833d754cf
