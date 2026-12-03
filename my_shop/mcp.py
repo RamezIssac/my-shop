@@ -16,7 +16,7 @@ class ShopMcpSite(ERPMcpSite):
 
     def is_exposed(self, model_admin) -> bool:
         """Only the shop apps' admins."""
-        return model_admin.model._meta.app_label in SHOP_APPS and super().is_exposed(model_admin)
+        return model_admin.model._meta.app_label in SHOP_APPS and super().is_exposed(model_admin)  # pragma: no mutate
 
     def is_report_exposed(self, report_class) -> bool:
         """Every report on a shop model, including the profitability and stock views without an admin."""

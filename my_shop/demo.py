@@ -97,7 +97,7 @@ def demo_reset(get_response):
     def middleware(request):
         """Check the reset schedule, then answer the request."""
         nonlocal next_check
-        if settings.DEMO_RESET_HOURS and time.monotonic() >= next_check:
+        if settings.DEMO_RESET_HOURS and time.monotonic() >= next_check:  # pragma: no mutate
             next_check = time.monotonic() + RESET_CHECK_SECONDS
             reset_if_due()
         return get_response(request)

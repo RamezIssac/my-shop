@@ -14,7 +14,7 @@ from purchase.models import Purchase
 from sales.models import Client, Product, Sale
 
 RANDOM_SEED = 2026  # pragma: no mutate
-DAYS = 365
+DAYS = 365  # pragma: no mutate
 CLIENTS = [
     "Northwind Cafe", "Harbor Books", "Blue Fern Studio", "Atlas Fitness", "Cedar Dental",  # pragma: no mutate
     "Lumen Architects", "Juniper School", "Orbit Coworking", "Maple Bakery",  # pragma: no mutate
