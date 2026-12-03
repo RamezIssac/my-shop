@@ -41,6 +41,18 @@ def clear_data():
         model.objects.all().delete()
 
 
+def _payments(rng, day, moment, expenses) -> list:
+    """The day's expense payments: every monthly amount on the 1st, else a shipping parcel on about 30% of days."""
+    if day.day == 1:
+        paid = [(expense, EXPENSES[expense.name]) for expense in expenses]
+    else:
+        shipping = next(expense for expense in expenses if expense.name == "Shipping")
+        paid = [(shipping, PARCEL_COST)] if rng.random() < 0.3 else []  # pragma: no mutate
+    return [ExpenseTransaction(number=f"E-{day:%Y%m%d}-{expense.name[:3].upper()}", date=moment, expense=expense,
+                               value=_money(amount * rng.uniform(0.9, 1.1)))
+            for expense, amount in paid]
+
+
 def seed_data(owner, today=None) -> dict:
     """Create the master records and DAYS of sales, purchases and expense payments ending ``today``."""
     rng = random.Random(RANDOM_SEED)
@@ -50,7 +62,6 @@ def seed_data(owner, today=None) -> dict:
     clients = list(Client.objects.order_by("pk"))
     products = Product.objects.bulk_create([Product(name=name) for name in PRODUCTS])
     expenses = Expense.objects.bulk_create([Expense(name=name) for name in EXPENSES])
-    shipping = next(expense for expense in expenses if expense.name == "Shipping")
 
     sales, purchases, payments = [], [], []
     for offset in range(DAYS, -1, -1):
@@ -70,13 +81,7 @@ def seed_data(owner, today=None) -> dict:
             price = _money(PRODUCTS[product.name] * rng.uniform(0.55, 0.75))
             purchases.append(Purchase(number=f"P-{stamp}-{i + 1}", date=moment, product=product,
                                       quantity=quantity, price=price, value=quantity * price))
-        if day.day == 1:
-            paid = [(expense, EXPENSES[expense.name]) for expense in expenses]
-        else:
-            paid = [(shipping, PARCEL_COST)] if rng.random() < 0.3 else []  # pragma: no mutate
-        payments += [ExpenseTransaction(number=f"E-{stamp}-{expense.name[:3].upper()}", date=moment, expense=expense,
-                                        value=_money(amount * rng.uniform(0.9, 1.1)))
-                     for expense, amount in paid]
+        payments += _payments(rng, day, moment, expenses)
     Sale.objects.bulk_create(sales)
     Purchase.objects.bulk_create(purchases)
     ExpenseTransaction.objects.bulk_create(payments)
