@@ -108,8 +108,8 @@ class ReadOnlyDemoTests(DemoTestCase):
     def test_writes_and_password_change_are_refused(self):
         """A POST and the password change page answer 403."""
         sale = Sale.objects.first()
-        self.assertContains(self.client.post(f"/sales/sale/{sale.pk}/change/", {"number": "X"}),
-                            "The demo account is read-only.", status_code=403)
+        refused = self.client.post(f"/sales/sale/{sale.pk}/change/", {"number": "X"})
+        self.assertEqual((refused.status_code, refused.content), (403, b"The demo account is read-only."))
         for site in ("", "/requests-dashboard"):
             self.assertEqual(self.client.get(f"{site}/password_change/").status_code, 403)
         sale.refresh_from_db()
