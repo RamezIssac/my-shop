@@ -9,7 +9,7 @@
             with the bearer token <code>{{ demo_mcp_token }}</code>.
         </div>
         <div class="small mt-2">
-            The data resets every {{ demo_reset_hours }} hours{% with last=demo_last_reset %}{% if last %}; last reset {{ last|date:"Y-m-d H:i" }} UTC{% endif %}{% endwith %}.
+            {% if demo_reset_hours %}The data resets every {{ demo_reset_hours }} hours{% else %}Demo data{% endif %}{% with last=demo_last_reset %}{% if last %}; last reset {{ last|date:"Y-m-d H:i" }} UTC{% endif %}{% endwith %}.
         </div>
     </div></div>
     {% if turnstile_site_key %}

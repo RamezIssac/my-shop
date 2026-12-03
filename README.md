@@ -94,7 +94,7 @@ See `.env.example` for the full list.
 | `STATIC_ROOT` / `MEDIA_ROOT` | collected static / uploads | `./collected_static` / `./media` |
 | `DEMO_USERNAME` / `DEMO_PASSWORD` | the shared read-only login | `test` / `testuser123` |
 | `DEMO_MCP_TOKEN` | the public view-only MCP token | `aapi_myshopdemo_public-read-only-demo-token` |
-| `DEMO_RESET_HOURS` | hours between data resets, `0` turns it off | `24` |
+| `DEMO_RESET_HOURS` | hours between data resets, `0` seeds once and never resets | `24` |
 | `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` | Turnstile on the login, both needed | unset: off |
 | `AXES_FAILURE_LIMIT` / `AXES_COOLOFF_MINUTES` | login lockout | `5` / `60` |
 | `TRUSTED_PROXY_CIDRS` | proxies whose `X-Forwarded-For` is trusted | loopback and Cloudflare only |

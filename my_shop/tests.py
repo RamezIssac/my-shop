@@ -240,11 +240,22 @@ class DemoResetScheduleTests(DemoTestCase):
             self.assertTrue(demo.is_due())
 
     @override_settings(DEMO_RESET_HOURS=0)
-    def test_zero_hours_turns_the_reset_off(self):
-        """With DEMO_RESET_HOURS=0 requests never reset."""
-        with mock.patch("my_shop.demo.reset_if_due") as reset_if_due:
+    def test_zero_hours_never_resets_a_seeded_demo(self):
+        """With DEMO_RESET_HOURS=0 a seeded demo is never due, however old."""
+        years_later = demo.last_reset() + datetime.timedelta(days=3650)
+        with mock.patch("my_shop.demo.timezone.now", return_value=years_later):
+            self.assertFalse(demo.is_due())
+        with mock.patch("my_shop.demo.reset_demo") as reset_demo:
             self.client.get("/login/")
-        reset_if_due.assert_not_called()
+        reset_demo.assert_not_called()
+
+    @override_settings(DEMO_RESET_HOURS=0)
+    def test_zero_hours_still_seeds_a_fresh_database(self):
+        """With DEMO_RESET_HOURS=0 a database without the demo account seeds on its first request."""
+        get_user_model().objects.filter(username=settings.DEMO_USERNAME).delete()
+        self.client.get("/login/")
+        self.assertIsNotNone(demo.last_reset())
+        self.assertTrue(Sale.objects.exists())
 
     def test_each_worker_checks_once_a_minute(self):
         """Two requests in a row check the schedule once."""
@@ -322,10 +333,11 @@ class SeedDataTests(TestCase):
         self.assertTrue(ExpenseTransaction.objects.filter(number__regex=r"^E-\d{8}-REN$").exists())
 
 
+@mock.patch("my_shop.demo.reset_if_due", mock.Mock())
 class TurnstileTests(TestCase):
     """The login checks Turnstile when both keys are set."""
 
-    @override_settings(TURNSTILE_SITE_KEY="site", TURNSTILE_SECRET_KEY="secret", DEMO_RESET_HOURS=0)
+    @override_settings(TURNSTILE_SITE_KEY="site", TURNSTILE_SECRET_KEY="secret")
     def test_login_needs_a_valid_turnstile_token(self):
         """The widget is on the page and a failed check refuses valid credentials."""
         get_user_model().objects.create_user("staff", password="pass", is_staff=True)
@@ -340,7 +352,7 @@ class TurnstileTests(TestCase):
             response = self.client.post("/login/", {"username": "staff", "password": "pass", "cf-turnstile-response": "t"})
         self.assertRedirects(response, "/", fetch_redirect_response=False)
 
-    @override_settings(TURNSTILE_SITE_KEY="site", DEMO_RESET_HOURS=0)
+    @override_settings(TURNSTILE_SITE_KEY="site")
     def test_one_key_alone_leaves_turnstile_off(self):
         """Without the secret key the login needs no token."""
         get_user_model().objects.create_user("staff", password="pass", is_staff=True)

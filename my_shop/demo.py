@@ -1,7 +1,7 @@
 """The public demo: a shared read-only account, its read-only MCP token and the periodic data reset.
 
-The demo account's ``date_joined`` records the last reset; a missing account or a reset older than
-DEMO_RESET_HOURS makes the next request reseed, so a freshly migrated database logs in on its first visit.
+The demo account's ``date_joined`` records the last reset. A missing account seeds on the next request, also
+with DEMO_RESET_HOURS=0; after that a reset older than DEMO_RESET_HOURS (when not 0) reseeds.
 """
 
 import datetime
@@ -73,9 +73,10 @@ def last_reset():
 
 
 def is_due() -> bool:
-    """Whether no reset happened yet or DEMO_RESET_HOURS have passed since the last one."""
+    """Whether no reset happened yet, or DEMO_RESET_HOURS is set and has passed since the last one."""
     last = last_reset()
-    return last is None or timezone.now() - last >= datetime.timedelta(hours=settings.DEMO_RESET_HOURS)
+    hours = settings.DEMO_RESET_HOURS
+    return last is None or bool(hours) and timezone.now() - last >= datetime.timedelta(hours=hours)
 
 
 def reset_if_due():
@@ -91,13 +92,13 @@ def reset_if_due():
 
 
 def demo_reset(get_response):
-    """Reset the demo when due; each worker checks at most once a minute."""
+    """Seed or reset the demo when due; each worker checks at most once a minute."""
     next_check = 0.0  # pragma: no mutate
 
     def middleware(request):
         """Check the reset schedule, then answer the request."""
         nonlocal next_check
-        if settings.DEMO_RESET_HOURS and time.monotonic() >= next_check:  # pragma: no mutate
+        if time.monotonic() >= next_check:  # pragma: no mutate
             next_check = time.monotonic() + RESET_CHECK_SECONDS
             reset_if_due()
         return get_response(request)
