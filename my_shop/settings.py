@@ -5,6 +5,7 @@ Configuration follows the standard deployment contract: everything
 environment-specific is read from the environment (optionally via a
 ``.env`` file placed next to ``manage.py``). See ``.env.example``.
 """
+from datetime import timedelta
 from pathlib import Path
 
 import environ
@@ -27,6 +28,18 @@ env = environ.Env(
     REDIS_URL=(str, ""),
     STATIC_ROOT=(str, str(BASE_DIR / "collected_static")),
     MEDIA_ROOT=(str, str(BASE_DIR / "media")),
+    DEMO_USERNAME=(str, "test"),
+    DEMO_PASSWORD=(str, "testuser123"),
+    DEMO_MCP_TOKEN=(str, "aapi_myshopdemo_public-read-only-demo-token"),
+    DEMO_RESET_HOURS=(int, 24),
+    TURNSTILE_SITE_KEY=(str, ""),
+    TURNSTILE_SECRET_KEY=(str, ""),
+    TRUSTED_PROXY_CIDRS=(list, []),
+    AXES_FAILURE_LIMIT=(int, 5),
+    AXES_COOLOFF_MINUTES=(int, 60),
+    SENTRY_DSN=(str, ""),
+    SENTRY_ENVIRONMENT=(str, "production"),
+    SENTRY_RELEASE=(str, ""),
 )
 
 # Load .env from the manage.py directory, when present.
@@ -42,7 +55,6 @@ ALLOWED_HOSTS = env("ALLOWED_HOSTS")
 # Application definition
 
 INSTALLED_APPS = [
-    # 'django.contrib.admin',
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
@@ -65,6 +77,9 @@ INSTALLED_APPS = [
     # "erp_framework.activity",
     "erp_framework.reporting",
     "slick_reporting",
+    "admin_api",
+    "admin_api.contrib.search",
+    "axes",
     "my_shop",
     "jazzy_tabler",
     "django.contrib.admin",  # comes at the end because the theme is replaced
@@ -76,12 +91,20 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
-    "my_shop.middleware.SetCorrectIPMiddleware",
+    "my_shop.middleware.client_ip_middleware",
     "request.middleware.RequestMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
-    # crequest
     "crequest.middleware.CrequestMiddleware",
+    "admin_api.middleware.ApiRequestMiddleware",
+    "my_shop.demo.read_only_demo",
+    "my_shop.demo.demo_reset",
+    "axes.middleware.AxesMiddleware",
+]
+
+AUTHENTICATION_BACKENDS = [
+    "axes.backends.AxesStandaloneBackend",
+    "django.contrib.auth.backends.ModelBackend",
 ]
 
 ROOT_URLCONF = "my_shop.urls"
@@ -97,6 +120,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                "my_shop.demo.demo_login",
             ],
         },
     },
@@ -177,7 +201,7 @@ MEDIA_ROOT = env("MEDIA_ROOT")
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-# Behind-proxy (Cloudflare / rambo) HTTPS settings
+# Behind-proxy (Cloudflare / reverse proxy) HTTPS settings
 CSRF_TRUSTED_ORIGINS = [f"https://{host}" for host in ALLOWED_HOSTS if host and host != "*"]
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 USE_X_FORWARDED_HOST = True
@@ -194,7 +218,7 @@ JAZZY_SETTINGS = {
     "site_title": "My Shop ERP",
     "site_header": "My Shop ERP System",
     "site_brand": "My Shop ERP System",
-    "welcome_sign": "Welcome to Django ERP framework demo site. \n Use Username:`test` Password:`testuser123` to login",
+    "welcome_sign": "My Shop: a Django ERP framework demo",
     "icons": {
         "auth": "fas fa-users-cog",
         "auth.user": "fas fa-user",
@@ -213,11 +237,6 @@ JAZZY_SETTINGS = {
     # Links to put along the top menu
     "topmenu_links": [
         {
-            "name": "Requests Dashboard",
-            "url": "/requests-dashboard/",
-            "new_window": False,
-        },
-        {
             "name": "Front end dashboard",
             "url": "/front-end-dashboard",
             "new_window": True,
@@ -228,7 +247,7 @@ JAZZY_SETTINGS = {
 JAZZY_UI_TWEAKS = {
     "navbar": "light",
     "sidebar": "dark",
-    "default_theme_mode": "light",
+    "default_theme_mode": "light",  # the navbar toggle switches to dark
     "accent_color": "primary",
 }
 
@@ -249,16 +268,29 @@ LOGIN_REDIRECT_URL = reverse_lazy("admin:index", current_app="erp_framework_admi
 
 REQUEST_BASE_URL = "https://my-shop.django-erp.com"
 
-IPWARE_META_PRECEDENCE_ORDER = (
-    "HTTP_CF_CONNECTING_IP",
-    "HTTP_X_FORWARDED_FOR",
-    "X_FORWARDED_FOR",  # client, proxy1, proxy2
-    "HTTP_CLIENT_IP",
-    "HTTP_X_REAL_IP",
-    "HTTP_X_FORWARDED",
-    "HTTP_X_CLUSTER_CLIENT_IP",
-    "HTTP_FORWARDED_FOR",
-    "HTTP_FORWARDED",
-    "HTTP_VIA",
-    "REMOTE_ADDR",
-)
+# Public demo: the shared read-only login, its MCP token and the data reset (my_shop/demo.py).
+DEMO_USERNAME = env("DEMO_USERNAME")
+DEMO_PASSWORD = env("DEMO_PASSWORD")
+DEMO_MCP_TOKEN = env("DEMO_MCP_TOKEN")
+DEMO_RESET_HOURS = env("DEMO_RESET_HOURS")
+
+# Login protection: Turnstile when both keys are set, axes locks one username from one client IP.
+TURNSTILE_SITE_KEY = env("TURNSTILE_SITE_KEY")
+TURNSTILE_SECRET_KEY = env("TURNSTILE_SECRET_KEY")
+TRUSTED_PROXY_CIDRS = env("TRUSTED_PROXY_CIDRS")
+AXES_FAILURE_LIMIT = env("AXES_FAILURE_LIMIT")
+AXES_COOLOFF_TIME = timedelta(minutes=env("AXES_COOLOFF_MINUTES"))
+AXES_LOCKOUT_PARAMETERS = [["username", "ip_address"]]
+AXES_CLIENT_IP_CALLABLE = "my_shop.client_ip.client_ip"
+AXES_RESET_ON_SUCCESS = True
+
+# Error tracking (GlitchTip, Sentry protocol): an empty DSN loads no SDK.
+SENTRY_DSN = env("SENTRY_DSN")
+if SENTRY_DSN:
+    import sentry_sdk
+
+    sentry_sdk.init(
+        dsn=SENTRY_DSN,
+        environment=env("SENTRY_ENVIRONMENT"),
+        release=env("SENTRY_RELEASE") or None,
+    )

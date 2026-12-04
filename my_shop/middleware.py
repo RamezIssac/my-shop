@@ -1,19 +1,12 @@
-from ipware import get_client_ip
+from my_shop.client_ip import client_ip
 
 
-class SetCorrectIPMiddleware:
-    """
-    Make sure that django has the correct IP even if there is a proxy/CDN
-    so we can rely on request.META["REMOTE_ADDR"] to get the correct remote IP.
-    """
+def client_ip_middleware(get_response):
+    """Set REMOTE_ADDR to the client behind the trusted proxies, for django-request's log."""
 
-    def __init__(self, get_response):
-        self.get_response = get_response
+    def middleware(request):
+        """Replace REMOTE_ADDR with the resolved client IP."""
+        request.META["REMOTE_ADDR"] = client_ip(request)
+        return get_response(request)
 
-    def __call__(self, request):
-        ip, is_routable = get_client_ip(request)
-        if ip is not None:
-            request.META["HTTP_X_FORWARDED_FOR"] = ip
-            request.META["REMOTE_ADDR"] = ip
-
-        return self.get_response(request)
+    return middleware

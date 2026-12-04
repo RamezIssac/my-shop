@@ -1,9 +1,8 @@
-from django.shortcuts import render
 from django.utils.timezone import now
 from django.utils.translation import gettext_lazy as _
 
 from erp_framework.reporting.registry import register_report_view
-from erp_framework.reporting.views import ReportView
+from erp_framework.reporting.views import ListReportView, ReportView
 
 from .models import Expense, ExpenseTransaction
 
@@ -12,14 +11,20 @@ from .models import Expense, ExpenseTransaction
 
 
 @register_report_view
-class ExpensesStatement(ReportView):
+class ExpensesStatement(ListReportView):
+    """Every expense payment in the date range, with their total."""
+
     report_model = ExpenseTransaction
     base_model = Expense
+    date_field = "date"
+    default_order_by = "-date"
 
-    report_title = _("Total Balances and detailed statement")
+    report_title = _("Expense Payments")
+    report_question = _("Which expense payments were made?")
 
-    # group_by = 'expense'
     columns = ["number", "expense__name", "date", "notes", "value"]
+    total_columns = ["value"]
+    summary_report = "expense.expensestotalstatement"
     doc_type_field_name = "type"
 
 
@@ -29,6 +34,7 @@ class ExpensesTotalStatement(ReportView):
     report_model = ExpenseTransaction
     base_model = Expense
     report_title = _("Expense Total Balances")
+    report_question = _("How much was spent on each expense type?")
     group_by = "expense"
     columns = ["name", ("__total__", {"verbose_name": _("Total expenditure")})]
 
@@ -42,6 +48,7 @@ class ExpensesTotalStatement(ReportView):
 @register_report_view
 class ExpenseMovementTimeComparison(ReportView):
     report_title = _("Expenses Monthly Movements")
+    report_question = _("How much was spent on each expense type per month?")
     group_by = "expense"
     date_field = "date"
     base_model = Expense
@@ -84,6 +91,7 @@ class ExpenseMovementDaily(ReportView):
     report_model = ExpenseTransaction
 
     report_title = _("Expenses Daily")
+    report_question = _("How much was spent on each expense type per day?")
     report_slug = "expenses_daily"
     group_by = "expense"
     date_field = "date"
@@ -144,6 +152,7 @@ class ExpenseMovementDaily2(ReportView):
     report_model = ExpenseTransaction
 
     report_title = _("Expenses Daily total")
+    report_question = _("How much was spent per day?")
     report_slug = "expenses_daily_total"
     # group_by = 'type'
     date_field = "date"

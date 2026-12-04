@@ -14,13 +14,13 @@ class Expense(models.Model):
 
 
 class ExpenseTransaction(models.Model):
-    number = models.CharField(max_length=100, verbose_name="Expense Transaction #")
-    date = models.DateTimeField()
-    notes = models.TextField(blank=True, null=True)
+    number = models.CharField(max_length=100, verbose_name=_("Payment Number"))
+    date = models.DateTimeField(verbose_name=_("Date"))
+    notes = models.TextField(blank=True, null=True, verbose_name=_("Notes"))
     expense = models.ForeignKey(
         Expense, on_delete=models.PROTECT, verbose_name=_("Expense")
     )
-    value = models.DecimalField(max_digits=9, decimal_places=2)
+    value = models.DecimalField(max_digits=9, decimal_places=2, verbose_name=_("Value"))
 
     class Meta:
         verbose_name = _("Expense Transaction")

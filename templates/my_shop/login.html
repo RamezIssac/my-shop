@@ -1,0 +1,30 @@
+{% extends "admin/login.html" %}
+{% block content %}
+    {{ block.super }}
+    <div class="alert alert-info mt-3 mb-0" role="note" id="demo-credentials"><div>
+        <div class="fw-bold mb-1">Read-only demo</div>
+        <div>Username <code>{{ demo_username }}</code>, password <code>{{ demo_password }}</code>. Both are filled in for you.</div>
+        <div class="small mt-2">
+            AI over MCP: connect a client to <code>{{ request.scheme }}://{{ request.get_host }}/mcp/</code>
+            with the bearer token <code>{{ demo_mcp_token }}</code>.
+        </div>
+        <div class="small mt-2">
+            {% if demo_reset_hours %}The data resets every {{ demo_reset_hours }} hours{% else %}Demo data{% endif %}{% with last=demo_last_reset %}{% if last %}; last reset {{ last|date:"Y-m-d H:i" }} UTC{% endif %}{% endwith %}.
+        </div>
+    </div></div>
+    {% if turnstile_site_key %}
+        <div class="cf-turnstile mb-3" id="demo-turnstile" data-sitekey="{{ turnstile_site_key }}" data-theme="auto"></div>
+        <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+    {% endif %}
+    {{ demo_username|json_script:"demo-username" }}
+    {{ demo_password|json_script:"demo-password" }}
+    <script>
+        (function () {
+            var username = document.getElementById("id_username");
+            username.value = JSON.parse(document.getElementById("demo-username").textContent);
+            document.getElementById("id_password").value = JSON.parse(document.getElementById("demo-password").textContent);
+            var turnstile = document.getElementById("demo-turnstile");
+            if (turnstile) username.form.querySelector(".form-footer").before(turnstile);
+        })();
+    </script>
+{% endblock %}

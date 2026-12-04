@@ -1,7 +1,6 @@
-from django.db.models import Sum, Q, Avg
+from django.db.models import Avg
 from django.utils.translation import gettext_lazy as _
 
-from erp_framework.doc_types import doc_type_registry, DocType
 from erp_framework.reporting.registry import register_report_view
 from erp_framework.reporting.views import ReportView
 from slick_reporting.fields import SlickReportField
@@ -15,7 +14,9 @@ from .models import Purchase, ProductInOutDBView
 class ProductAveragePrice(ReportView):
     date_field = "date"
     report_title = _("Product Average Price")
+    report_question = _("What did each product cost on average to buy?")
     report_model = Purchase
+    base_model = Product
 
     group_by = "product"
 
@@ -28,6 +29,7 @@ class ProductAveragePrice(ReportView):
 @register_report_view
 class ProductAveragePriceMonthly(ProductAveragePrice):
     report_title = _("Product Average Price [Time Series selector]")
+    report_question = _("What did each product cost to buy per period?")
     time_series_selector = True
     time_series_selector_default = "monthly"
 
@@ -45,16 +47,10 @@ class ProductAveragePriceMonthly(ProductAveragePrice):
     ]
 
 
-@doc_type_registry.register
-class SalesTransaction(DocType):
-    name = "purchase"
-    verbose_name = _("Purchase")
-    plus_side = (Product,)
-
-
 @register_report_view
 class ProductMovementStatement(ReportView):
     report_title = _("Product Movement Statement")
+    report_question = _("How much stock of each product is on hand?")
     report_model = ProductInOutDBView
     date_field = "date"
     base_model = Product

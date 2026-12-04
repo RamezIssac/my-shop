@@ -4,6 +4,7 @@ from erp_framework.sites import erp_admin_site
 
 
 class PurchaseAdmin(admin.ModelAdmin):
+    mcp_description = "A stock purchase of one product: it raises the product's stock by its quantity."
     list_display = ['number', 'date', 'product', 'quantity', 'price', 'value']
     list_display_links = ['number']
     list_filter = ['product', 'date']

@@ -5,21 +5,31 @@ from erp_framework.base.models import EntityModel
 
 # Create your models here.
 class Client(EntityModel):
-    # name = models.CharField(max_length=100, verbose_name='Client Name')
+    class Meta:
+        """Names shown in the admin and over MCP."""
+
+        verbose_name = _("Client")
+        verbose_name_plural = _("Clients")
 
     def __str__(self):
         return self.name
 
 
 class Product(models.Model):
-    name = models.CharField(max_length=100, verbose_name="Product Name")
+    name = models.CharField(max_length=100, verbose_name=_("Product Name"))
+
+    class Meta:
+        """Names shown in the admin and over MCP."""
+
+        verbose_name = _("Product")
+        verbose_name_plural = _("Products")
 
     def __str__(self):
         return self.name
 
 
 class Sale(models.Model):
-    number = models.CharField(max_length=100, verbose_name="Sale Number")
+    number = models.CharField(max_length=100, verbose_name=_("Sale Number"))
     date = models.DateTimeField(verbose_name=_("Date"))
     notes = models.TextField(blank=True, null=True, verbose_name=_("Notes"))
     client = models.ForeignKey(
@@ -33,6 +43,12 @@ class Sale(models.Model):
     value = models.DecimalField(
         max_digits=9, decimal_places=2, editable=False, verbose_name=_("Value")
     )
+
+    class Meta:
+        """Names shown in the admin and over MCP."""
+
+        verbose_name = _("Sale")
+        verbose_name_plural = _("Sales")
 
     def __str__(self):
         return self.number

@@ -1,22 +1,21 @@
-Django==5.2.17
-# Demo showcase packages (published releases)
-# erp-framework is pinned from its published git release tag: the PyPI
-# sdists (<=1.5.2) ship no templates/static, fixed upstream in v1.6.0.
-django-erp-framework @ git+https://github.com/RamezIssac/django-erp-framework.git@v1.6.0
-django-slick-reporting==1.4.0
-# erp-framework 1.6.0 metadata still declares django-jazzmin as a hard
-# dependency, so it stays installed but unused (not in INSTALLED_APPS).
-django-jazzy-tabler>=0.1.1
-# crispy stack required by slick-reporting / erp-framework
+Django==6.1.4
+# erp-framework and slick-reporting: the MCP report tools, the dynamic report and the row policy are in open PRs.
+# admin-api-mcp: the pinned erp-framework imports its pre-0.1.0 module name `admin_api`.
+django-erp-framework @ git+https://github.com/RamezIssac/django-erp-framework.git@a1ea4a9570006cb21402b8cbbc043bd9a0ec1b7c
+django-slick-reporting @ git+https://github.com/RamezIssac/django-slick-reporting.git@de750711e82563a9aeac6b971692befaef0bf9a3
+django-admin-api-mcp @ git+https://github.com/RamezIssac/django-admin-api.git@c7b74b2a78e8a4b9f0d471802a488d8833d754cf
+django-jazzy-tabler==0.3.0
 django-crispy-forms==2.7
 crispy-bootstrap4==2026.2
 # apps used by the project
 django-request==1.7.1
-django-ipware==7.0.1
 django-crequest==2018.5.11
-django-reversion==6.3.0
+django-reversion==6.5.2
 django-tabular-permissions==2.9.3
+# public demo: login lockout, error tracking
+django-axes==9.1.0
+sentry-sdk==3.0.2
 # deployment contract
-psycopg[binary]==3.3.6
+psycopg[binary]==3.3.9
 redis==8.1.0
 django-environ==0.14.0
